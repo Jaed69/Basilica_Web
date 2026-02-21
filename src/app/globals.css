@@ -1,0 +1,126 @@
+@import "tailwindcss";
+
+/* ============================================
+   Basilica Web — Design System
+   ============================================
+   Paleta: Tonos cálidos terrosos de cafetería
+   Tipografía: Playfair Display (títulos) + Inter (cuerpo)
+   ============================================ */
+
+:root {
+  /* ── Colores principales ── */
+  --color-primary: #5C3D2E;
+  --color-primary-light: #7A5A4A;
+  --color-primary-dark: #3E2A1F;
+  --color-secondary: #D4A574;
+  --color-secondary-light: #E4C4A0;
+  --color-secondary-dark: #B88A58;
+  --color-cream: #F5E6D3;
+  --color-cream-dark: #EDD5B8;
+  --color-accent: #2D5016;
+  --color-accent-light: #4A7A2E;
+
+  /* ── Fondos y texto ── */
+  --background: #FAFAF8;
+  --foreground: #1A1A1A;
+  --muted: #6B7280;
+  --border: #E5E1DB;
+
+  /* ── Semánticos ── */
+  --success: #16A34A;
+  --warning: #F59E0B;
+  --error: #DC2626;
+  --info: #2563EB;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--color-primary);
+  --color-primary-light: var(--color-primary-light);
+  --color-primary-dark: var(--color-primary-dark);
+  --color-secondary: var(--color-secondary);
+  --color-secondary-light: var(--color-secondary-light);
+  --color-secondary-dark: var(--color-secondary-dark);
+  --color-cream: var(--color-cream);
+  --color-cream-dark: var(--color-cream-dark);
+  --color-accent: var(--color-accent);
+  --color-accent-light: var(--color-accent-light);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-error: var(--error);
+  --color-info: var(--info);
+  --font-sans: var(--font-inter);
+  --font-serif: var(--font-playfair);
+}
+
+/* ── Base ── */
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-inter), system-ui, -apple-system, sans-serif;
+}
+
+/* ── Tipografía serif para títulos ── */
+.font-serif {
+  font-family: var(--font-playfair), Georgia, "Times New Roman", serif;
+}
+
+/* ── Scroll suave ── */
+html {
+  scroll-behavior: smooth;
+}
+
+/* ── Selección de texto con color de marca ── */
+::selection {
+  background-color: var(--color-secondary);
+  color: var(--color-primary-dark);
+}
+
+/* ── Scrollbar personalizada ── */
+::-webkit-scrollbar {
+  width: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-cream);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-secondary);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-secondary-dark);
+}
+
+/* ── Animaciones ── */
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slideIn {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes slideOut {
+  from { transform: translateX(0); }
+  to { transform: translateX(100%); }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.5s ease-out forwards;
+}
+
+.animate-slide-in {
+  animation: slideIn 0.3s ease-out forwards;
+}
+
+.animate-slide-out {
+  animation: slideOut 0.3s ease-in forwards;
+}

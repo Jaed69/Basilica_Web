@@ -1,0 +1,29 @@
+# ============================================
+# Basilica Web — Docker Compose (Desarrollo)
+# ============================================
+# Levanta PostgreSQL local para desarrollo.
+# Uso: docker compose up -d
+# ============================================
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: basilica-db
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: basilica
+      POSTGRES_PASSWORD: basilica_dev_2026
+      POSTGRES_DB: basilica_db
+    volumes:
+      - basilica_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U basilica -d basilica_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  basilica_pgdata:
+    driver: local

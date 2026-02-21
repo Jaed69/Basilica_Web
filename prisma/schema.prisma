@@ -1,0 +1,863 @@
+// ============================================
+// Basilica Web — Prisma Schema
+// ============================================
+// Base de datos PostgreSQL para cafetería e-commerce.
+// Modelos: Usuarios, Productos, Pedidos, Cotizaciones,
+//          Preferencias, Chat, Blog, Configuración.
+// ============================================
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+generator erd {
+  provider = "prisma-erd-generator"
+  output   = "../docs/erd.svg"
+  theme    = "forest"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────
+// ENUMS
+// ─────────────────────────────────────────────
+
+/// Roles de usuario en la plataforma
+enum UserRole {
+  CUSTOMER /// Cliente que compra productos
+  STAFF    /// Empleado de la tienda
+  ADMIN    /// Administrador con acceso total
+}
+
+/// Estado del pedido a lo largo de su ciclo de vida
+enum OrderStatus {
+  PENDING    /// Creado, esperando confirmación de pago
+  CONFIRMED  /// Pago confirmado
+  PREPARING  /// En preparación en cocina
+  READY      /// Listo para entrega o recojo
+  DELIVERING /// En camino (solo delivery)
+  DELIVERED  /// Entregado al cliente
+  CANCELLED  /// Cancelado
+}
+
+/// Estado del pago
+enum PaymentStatus {
+  PENDING   /// Esperando pago
+  PAID      /// Pagado exitosamente
+  FAILED    /// Pago fallido
+  REFUNDED  /// Reembolsado
+}
+
+/// Método de pago soportado
+enum PaymentMethod {
+  CULQI_CARD    /// Tarjeta de crédito/débito vía Culqi
+  YAPE          /// Yape (vía Culqi o manual)
+  TRANSFER      /// Transferencia bancaria
+  CASH_PICKUP   /// Efectivo al recoger
+}
+
+/// Tipo de entrega
+enum DeliveryType {
+  PICKUP   /// Recojo en tienda
+  DELIVERY /// Envío a domicilio
+}
+
+/// Tipo de evento para cotizaciones
+enum EventType {
+  WEDDING     /// Boda
+  CORPORATE   /// Evento corporativo
+  BIRTHDAY    /// Cumpleaños
+  BABY_SHOWER /// Baby shower
+  ANNIVERSARY /// Aniversario
+  OTHER       /// Otro
+}
+
+/// Estado de la solicitud de cotización
+enum QuotationStatus {
+  PENDING  /// Recibida, sin responder
+  QUOTED   /// Cotización enviada al cliente
+  ACCEPTED /// Cliente aceptó la cotización
+  REJECTED /// Cliente rechazó la cotización
+  EXPIRED  /// Cotización expirada
+}
+
+/// Tipo de interacción del cliente con un producto (para recomendaciones)
+enum InteractionType {
+  VIEW     /// Vio el producto
+  PURCHASE /// Compró el producto
+  FAVORITE /// Añadió a favoritos
+  REVIEW   /// Dejó un review
+  CART_ADD /// Añadió al carrito
+}
+
+/// Tipo de canal de comunicación
+enum ChannelType {
+  WEB      /// Widget de chat en la web
+  WHATSAPP /// WhatsApp Business
+}
+
+/// Estado de la conversación
+enum ConversationStatus {
+  OPEN      /// Activa
+  RESOLVED  /// Resuelta
+  ESCALATED /// Escalada a humano
+}
+
+/// Tipo de mensaje en la conversación
+enum MessageSender {
+  CUSTOMER /// Enviado por el cliente
+  BOT      /// Enviado por el chatbot IA
+  STAFF    /// Enviado por un empleado
+}
+
+/// Tipo de contenido del mensaje
+enum MessageType {
+  TEXT          /// Texto plano
+  IMAGE         /// Imagen
+  PRODUCT_CARD  /// Tarjeta de producto (rich content)
+  ORDER_SUMMARY /// Resumen de pedido
+  LOCATION      /// Ubicación
+}
+
+/// Nivel de dulzor preferido por el cliente
+enum SweetnessLevel {
+  VERY_LOW  /// Casi sin azúcar
+  LOW       /// Poco dulce
+  MEDIUM    /// Dulzor medio
+  HIGH      /// Dulce
+  VERY_HIGH /// Muy dulce
+}
+
+/// Tipo de descuento de cupón
+enum DiscountType {
+  PERCENTAGE /// Porcentaje de descuento
+  FIXED      /// Monto fijo de descuento
+}
+
+/// Posición del banner en la web
+enum BannerPosition {
+  HOME_HERO      /// Banner principal del home
+  HOME_SECONDARY /// Banner secundario del home
+  CATEGORY       /// Banner en páginas de categoría
+  PROMO          /// Banner de promoción
+}
+
+// ─────────────────────────────────────────────
+// AUTH.JS — Modelos requeridos por NextAuth v5
+// ─────────────────────────────────────────────
+
+/// Usuario de la plataforma (cliente, empleado o admin)
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  /// Hash de la contraseña (bcrypt). Null si usa OAuth
+  passwordHash  String?
+  phone         String?
+  /// Rol del usuario en la plataforma
+  role          UserRole  @default(CUSTOMER)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // ── Relaciones Auth.js ──
+  accounts Account[]
+  sessions Session[]
+
+  // ── Relaciones de negocio ──
+  addresses       Address[]
+  customerProfile CustomerProfile?
+  allergies       CustomerAllergy[]
+  interactions    ProductInteraction[]
+  cartItems       CartItem[]
+  orders          Order[]
+  reviews         Review[]
+  favorites       Favorite[]
+  quotations      QuotationRequest[]
+  conversations   Conversation[]
+
+  @@map("users")
+}
+
+/// Cuenta OAuth vinculada (Google, etc.)
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+/// Sesión activa del usuario
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+/// Token de verificación (email, reset password)
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+// ─────────────────────────────────────────────
+// CLIENTE — Direcciones y Preferencias
+// ─────────────────────────────────────────────
+
+/// Dirección de entrega del cliente
+model Address {
+  id        String  @id @default(cuid())
+  userId    String
+  /// Etiqueta amigable: "Casa", "Oficina", etc.
+  label     String
+  street    String
+  district  String
+  city      String  @default("Lima")
+  /// Referencia para el repartidor
+  reference String?
+  /// Coordenadas para mapa (opcional)
+  latitude  Float?
+  longitude Float?
+  /// ¿Es la dirección predeterminada?
+  isDefault Boolean @default(false)
+  createdAt DateTime @default(now())
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orders Order[]
+
+  @@map("addresses")
+}
+
+/// Perfil extendido del cliente (preferencias personales)
+model CustomerProfile {
+  id                     String         @id @default(cuid())
+  userId                 String         @unique
+  /// Fecha de cumpleaños (para promociones)
+  birthdate              DateTime?
+  /// Método de contacto preferido
+  preferredContactMethod String?        @default("email")
+  /// Nivel de dulzor preferido
+  sweetnessLevel         SweetnessLevel @default(MEDIUM)
+  /// Sabores favoritos (JSON array: ["chocolate", "vainilla", "frutal"])
+  flavorPreferences      Json?
+  /// Restricciones dietéticas (JSON array: ["vegano", "sin_gluten", "sin_azucar"])
+  dietaryRestrictions    Json?
+  /// Notas adicionales del cliente
+  notes                  String?
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("customer_profiles")
+}
+
+/// Alergia o intolerancia alimentaria
+model Allergy {
+  id          String @id @default(cuid())
+  /// Nombre de la alergia: "Gluten", "Lactosa", "Frutos secos"
+  name        String @unique
+  /// Descripción detallada
+  description String?
+  /// Ícono o emoji representativo
+  icon        String?
+
+  customers CustomerAllergy[]
+  products  ProductAllergen[]
+
+  @@map("allergies")
+}
+
+/// Relación N:M entre cliente y sus alergias declaradas
+model CustomerAllergy {
+  id        String @id @default(cuid())
+  userId    String
+  allergyId String
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  allergy Allergy @relation(fields: [allergyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, allergyId])
+  @@map("customer_allergies")
+}
+
+/// Registro de interacción del cliente con un producto (para motor de recomendaciones)
+model ProductInteraction {
+  id        String          @id @default(cuid())
+  userId    String
+  productId String
+  type      InteractionType
+  createdAt DateTime        @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+  @@index([productId, type])
+  @@map("product_interactions")
+}
+
+// ─────────────────────────────────────────────
+// CATÁLOGO — Categorías, Productos, Variantes
+// ─────────────────────────────────────────────
+
+/// Categoría de productos (soporta anidación: Tortas > Tortas de chocolate)
+model Category {
+  id          String  @id @default(cuid())
+  /// Nombre de la categoría
+  name        String
+  /// Slug amigable para URL: "tortas-y-pasteles"
+  slug        String  @unique
+  /// Descripción para SEO y listado
+  description String?
+  /// URL de imagen representativa
+  image       String?
+  /// ID de categoría padre (null = categoría raíz)
+  parentId    String?
+  /// Orden de aparición en el menu/listado
+  order       Int     @default(0)
+  /// ¿Está activa y visible en la tienda?
+  isActive    Boolean @default(true)
+  /// Meta título para SEO
+  metaTitle   String?
+  /// Meta descripción para SEO
+  metaDescription String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryTree")
+  products Product[]
+
+  @@map("categories")
+}
+
+/// Producto de la cafetería
+model Product {
+  id               String  @id @default(cuid())
+  /// Nombre del producto
+  name             String
+  /// Slug amigable para URL: "torta-de-chocolate-clasica"
+  slug             String  @unique
+  /// Descripción completa (soporta Markdown)
+  description      String? @db.Text
+  /// Descripción corta para cards y listados
+  shortDescription String?
+  /// Precio base en PEN (soles). Variantes pueden tener precios diferentes
+  basePrice        Decimal @db.Decimal(10, 2)
+  /// Precio anterior (para mostrar descuento tachado)
+  compareAtPrice   Decimal? @db.Decimal(10, 2)
+  /// Categoría principal
+  categoryId       String
+  /// ¿Está activo y visible?
+  isActive         Boolean @default(true)
+  /// ¿Es producto destacado? (aparece en home)
+  isFeatured       Boolean @default(false)
+  /// ¿Es personalizable? (permite texto, decoraciones especiales)
+  isCustomizable   Boolean @default(false)
+  /// Tiempo de preparación en minutos (para pedidos anticipados)
+  preparationTime  Int?
+  /// Peso en gramos (para calcular envío)
+  weight           Int?
+  /// Tags para búsqueda y filtrado (JSON array)
+  tags             Json?
+  /// Meta título para SEO
+  metaTitle        String?
+  /// Meta descripción para SEO
+  metaDescription  String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  category     Category             @relation(fields: [categoryId], references: [id])
+  images       ProductImage[]
+  variants     ProductVariant[]
+  allergens    ProductAllergen[]
+  interactions ProductInteraction[]
+  reviews      Review[]
+  favorites    Favorite[]
+  cartItems    CartItem[]
+  orderItems   OrderItem[]
+
+  @@index([categoryId])
+  @@index([isActive, isFeatured])
+  @@index([slug])
+  @@map("products")
+}
+
+/// Imagen de producto (un producto puede tener múltiples fotos)
+model ProductImage {
+  id        String  @id @default(cuid())
+  productId String
+  /// URL de la imagen (Cloudinary)
+  url       String
+  /// Texto alternativo para accesibilidad y SEO
+  alt       String?
+  /// Orden de aparición en la galería
+  order     Int     @default(0)
+  /// ¿Es la imagen principal?
+  isPrimary Boolean @default(false)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@map("product_images")
+}
+
+/// Variante de producto (ej: "Porción individual", "Medio kg", "1 kg")
+model ProductVariant {
+  id        String  @id @default(cuid())
+  productId String
+  /// Nombre de la variante: "Porción", "Medio kg", "1 kg"
+  name      String
+  /// SKU único para inventario
+  sku       String  @unique
+  /// Precio de esta variante en PEN
+  price     Decimal @db.Decimal(10, 2)
+  /// Stock disponible
+  stock     Int     @default(0)
+  /// Peso en gramos
+  weight    Int?
+  /// ¿Está activo?
+  isActive  Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  cartItems  CartItem[]
+  orderItems OrderItem[]
+
+  @@index([productId])
+  @@map("product_variants")
+}
+
+/// Relación N:M entre producto y alérgenos que contiene
+model ProductAllergen {
+  id        String @id @default(cuid())
+  productId String
+  allergyId String
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  allergy Allergy @relation(fields: [allergyId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, allergyId])
+  @@map("product_allergens")
+}
+
+// ─────────────────────────────────────────────
+// CARRITO — Items persistidos en DB
+// ─────────────────────────────────────────────
+
+/// Item del carrito de compras (persistido para usuarios logueados)
+model CartItem {
+  id            String  @id @default(cuid())
+  userId        String
+  productId     String
+  variantId     String?
+  quantity      Int     @default(1)
+  /// Personalización especial (JSON: { "mensaje": "Feliz cumple", "decoracion": "rosas" })
+  customization Json?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variant ProductVariant? @relation(fields: [variantId], references: [id])
+
+  @@unique([userId, productId, variantId])
+  @@map("cart_items")
+}
+
+// ─────────────────────────────────────────────
+// PEDIDOS — Órdenes y líneas de detalle
+// ─────────────────────────────────────────────
+
+/// Pedido del cliente
+model Order {
+  id                String        @id @default(cuid())
+  /// Número de pedido legible: BAS-000001
+  orderNumber       String        @unique
+  userId            String
+  /// Estado del pedido
+  status            OrderStatus   @default(PENDING)
+  /// Subtotal antes de envío y descuentos
+  subtotal          Decimal       @db.Decimal(10, 2)
+  /// Costo de envío
+  deliveryFee       Decimal       @default(0) @db.Decimal(10, 2)
+  /// Descuento aplicado
+  discount          Decimal       @default(0) @db.Decimal(10, 2)
+  /// Total final
+  total             Decimal       @db.Decimal(10, 2)
+  /// Método de pago utilizado
+  paymentMethod     PaymentMethod?
+  /// Estado del pago
+  paymentStatus     PaymentStatus @default(PENDING)
+  /// ID del cargo en Culqi (para seguimiento)
+  culqiChargeId     String?
+  /// Tipo de entrega
+  deliveryType      DeliveryType  @default(PICKUP)
+  /// Dirección de entrega (si es delivery)
+  deliveryAddressId String?
+  /// Fecha programada para entrega/recojo
+  scheduledDate     DateTime?
+  /// Franja horaria: "10:00-12:00"
+  scheduledTimeSlot String?
+  /// Notas del cliente para el pedido
+  notes             String?       @db.Text
+  /// ID del cupón utilizado
+  couponId          String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  user            User       @relation(fields: [userId], references: [id])
+  deliveryAddress Address?   @relation(fields: [deliveryAddressId], references: [id])
+  coupon          Coupon?    @relation(fields: [couponId], references: [id])
+  items           OrderItem[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([orderNumber])
+  @@map("orders")
+}
+
+/// Línea de detalle de un pedido
+model OrderItem {
+  id            String  @id @default(cuid())
+  orderId       String
+  productId     String
+  variantId     String?
+  /// Cantidad pedida
+  quantity      Int
+  /// Precio unitario al momento de la compra (snapshot)
+  unitPrice     Decimal @db.Decimal(10, 2)
+  /// Personalización especial (snapshot del momento de compra)
+  customization Json?
+
+  order   Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product         @relation(fields: [productId], references: [id])
+  variant ProductVariant? @relation(fields: [variantId], references: [id])
+
+  @@map("order_items")
+}
+
+// ─────────────────────────────────────────────
+// COTIZACIONES — Solicitudes y respuestas
+// ─────────────────────────────────────────────
+
+/// Solicitud de cotización (catering, tortas personalizadas, eventos)
+model QuotationRequest {
+  id            String          @id @default(cuid())
+  /// Número de cotización: COT-000001
+  requestNumber String          @unique
+  /// Usuario solicitante (null si es invitado)
+  userId        String?
+  /// Datos de contacto (pueden venir de un invitado)
+  name          String
+  email         String
+  phone         String
+  /// Tipo de evento
+  eventType     EventType
+  /// Fecha del evento
+  eventDate     DateTime?
+  /// Cantidad de invitados
+  guestCount    Int?
+  /// Descripción del pedido especial
+  description   String          @db.Text
+  /// Presupuesto aproximado del cliente
+  budget        Decimal?        @db.Decimal(10, 2)
+  /// Estado de la cotización
+  status        QuotationStatus @default(PENDING)
+  /// Notas internas del admin
+  adminNotes    String?         @db.Text
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  user     User?              @relation(fields: [userId], references: [id])
+  items    QuotationItem[]
+  response QuotationResponse?
+
+  @@index([status])
+  @@map("quotation_requests")
+}
+
+/// Línea de detalle de una cotización (respuesta del admin)
+model QuotationItem {
+  id          String  @id @default(cuid())
+  quotationId String
+  /// Descripción del item cotizado
+  description String
+  quantity    Int
+  unitPrice   Decimal @db.Decimal(10, 2)
+  subtotal    Decimal @db.Decimal(10, 2)
+
+  quotation QuotationRequest @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+
+  @@map("quotation_items")
+}
+
+/// Respuesta formal del admin a una cotización
+model QuotationResponse {
+  id          String   @id @default(cuid())
+  quotationId String   @unique
+  /// Mensaje al cliente
+  message     String   @db.Text
+  /// Precio total cotizado
+  totalPrice  Decimal  @db.Decimal(10, 2)
+  /// Fecha límite de validez
+  validUntil  DateTime
+  /// URL del PDF de la cotización
+  pdfUrl      String?
+  createdAt   DateTime @default(now())
+
+  quotation QuotationRequest @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+
+  @@map("quotation_responses")
+}
+
+// ─────────────────────────────────────────────
+// REVIEWS Y FAVORITOS
+// ─────────────────────────────────────────────
+
+/// Review/opinión de un producto
+model Review {
+  id         String   @id @default(cuid())
+  userId     String
+  productId  String
+  /// Calificación de 1 a 5 estrellas
+  rating     Int
+  /// Comentario del cliente
+  comment    String?  @db.Text
+  /// ¿El usuario compró el producto? (verificado automáticamente)
+  isVerified Boolean  @default(false)
+  /// ¿Aprobado por admin? (moderación)
+  isApproved Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productId])
+  @@map("reviews")
+}
+
+/// Producto favorito marcado por el cliente
+model Favorite {
+  id        String   @id @default(cuid())
+  userId    String
+  productId String
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, productId])
+  @@map("favorites")
+}
+
+// ─────────────────────────────────────────────
+// CHAT — Conversaciones y Mensajes (Bot + WhatsApp)
+// ─────────────────────────────────────────────
+
+/// Conversación entre el cliente y el bot/staff
+model Conversation {
+  id          String             @id @default(cuid())
+  /// Canal de donde viene la conversación
+  channelType ChannelType
+  /// Usuario autenticado (null si es visitante)
+  userId      String?
+  /// ID externo (ej: número de WhatsApp)
+  externalId  String?
+  /// Estado de la conversación
+  status      ConversationStatus @default(OPEN)
+  /// Empleado asignado (si se escaló)
+  assignedTo  String?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  user     User?     @relation(fields: [userId], references: [id])
+  messages Message[]
+
+  @@index([channelType, status])
+  @@index([externalId])
+  @@map("conversations")
+}
+
+/// Mensaje individual dentro de una conversación
+model Message {
+  id             String        @id @default(cuid())
+  conversationId String
+  /// Quién envió el mensaje
+  sender         MessageSender
+  /// Contenido del mensaje
+  content        String        @db.Text
+  /// Tipo de contenido
+  type           MessageType   @default(TEXT)
+  /// Metadata adicional (JSON: producto sugerido, link, etc.)
+  metadata       Json?
+  createdAt      DateTime      @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId])
+  @@map("messages")
+}
+
+/// Base de conocimientos del chatbot (preguntas frecuentes, info de la tienda)
+model ChatbotKnowledge {
+  id       String  @id @default(cuid())
+  /// Pregunta o tema
+  question String
+  /// Respuesta del bot
+  answer   String  @db.Text
+  /// Categoría: "horarios", "delivery", "productos", "pagos"
+  category String
+  /// ¿Está activa?
+  isActive Boolean @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("chatbot_knowledge")
+}
+
+// ─────────────────────────────────────────────
+// BLOG — Posts para SEO y content marketing
+// ─────────────────────────────────────────────
+
+/// Artículo del blog (recetas, consejos, SEO)
+model BlogPost {
+  id              String    @id @default(cuid())
+  /// Título del artículo
+  title           String
+  /// Slug amigable para URL
+  slug            String    @unique
+  /// Contenido completo (Markdown)
+  content         String    @db.Text
+  /// Extracto para listados y meta description
+  excerpt         String?
+  /// URL de imagen de portada
+  coverImage      String?
+  /// Autor del artículo
+  author          String
+  /// Tags (JSON array: ["recetas", "tips", "tortas"])
+  tags            Json?
+  /// Fecha de publicación (null = borrador)
+  publishedAt     DateTime?
+  /// Meta título para SEO
+  metaTitle       String?
+  /// Meta descripción para SEO
+  metaDescription String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([slug])
+  @@index([publishedAt])
+  @@map("blog_posts")
+}
+
+// ─────────────────────────────────────────────
+// CONFIGURACIÓN — Tienda, Banners, Cupones
+// ─────────────────────────────────────────────
+
+/// Configuración general de la tienda (singleton: solo un registro)
+model StoreConfig {
+  id               String @id @default("default")
+  /// Nombre de la tienda
+  storeName        String @default("Basilica")
+  /// Teléfono de contacto
+  phone            String?
+  /// Email de contacto
+  email            String?
+  /// Dirección física
+  address          String?
+  /// Horarios de atención (JSON: { "lunes": "8:00-20:00", ... })
+  schedule         Json?
+  /// Redes sociales (JSON: { "instagram": "@basilica", "facebook": "..." })
+  socialMedia      Json?
+  /// Zonas de cobertura de delivery (JSON array con distritos)
+  deliveryZones    Json?
+  /// Tarifa de delivery estándar en PEN
+  deliveryFee      Decimal @default(5.00) @db.Decimal(10, 2)
+  /// Monto mínimo para envío gratis
+  freeDeliveryFrom Decimal? @db.Decimal(10, 2)
+  /// Moneda (ISO 4217)
+  currency         String  @default("PEN")
+  updatedAt        DateTime @updatedAt
+
+  @@map("store_config")
+}
+
+/// Banner promocional para la web
+model Banner {
+  id       String         @id @default(cuid())
+  /// Título del banner
+  title    String
+  /// Subtítulo o mensaje secundario
+  subtitle String?
+  /// URL de la imagen del banner
+  image    String
+  /// Link de destino al hacer clic
+  link     String?
+  /// Posición en la web
+  position BannerPosition
+  /// ¿Está activo?
+  isActive Boolean        @default(true)
+  /// Orden de aparición
+  order    Int            @default(0)
+  createdAt DateTime      @default(now())
+
+  @@map("banners")
+}
+
+/// Cupón de descuento
+model Coupon {
+  id            String       @id @default(cuid())
+  /// Código del cupón: "BIENVENIDO10"
+  code          String       @unique
+  /// Tipo de descuento
+  discountType  DiscountType
+  /// Valor del descuento (porcentaje o monto fijo en PEN)
+  discountValue Decimal      @db.Decimal(10, 2)
+  /// Monto mínimo de pedido para aplicar el cupón
+  minOrderAmount Decimal?    @db.Decimal(10, 2)
+  /// Máximo de usos totales (null = ilimitado)
+  maxUses       Int?
+  /// Cantidad de veces usado
+  usedCount     Int          @default(0)
+  /// Fecha de inicio de validez
+  validFrom     DateTime
+  /// Fecha de expiración
+  validUntil    DateTime
+  /// ¿Está activo?
+  isActive      Boolean      @default(true)
+  createdAt     DateTime     @default(now())
+
+  orders Order[]
+
+  @@map("coupons")
+}
